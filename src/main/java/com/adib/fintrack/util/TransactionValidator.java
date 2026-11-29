@@ -12,6 +12,8 @@ import java.time.LocalDate;
 public final class TransactionValidator {
 
     private static final int MAX_NAME_LENGTH = 255;
+    private static final int MAX_AMOUNT_SCALE = 2;
+    private static final BigDecimal MAX_AMOUNT = new BigDecimal("999999999.99");
 
     private TransactionValidator() {
     }
@@ -29,9 +31,16 @@ public final class TransactionValidator {
         return trimmed;
     }
 
+    // Positive, at most 2 decimal places and below the upper limit, so stored and returned values match
     public static void requirePositiveAmount(BigDecimal amount) {
         if (amount == null || amount.signum() <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Amount must be greater than 0");
+        }
+        if (amount.stripTrailingZeros().scale() > MAX_AMOUNT_SCALE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Amount can have at most " + MAX_AMOUNT_SCALE + " decimal places");
+        }
+        if (amount.compareTo(MAX_AMOUNT) > 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Amount is too large");
         }
     }
 

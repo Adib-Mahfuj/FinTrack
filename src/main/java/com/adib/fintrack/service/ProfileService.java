@@ -7,6 +7,7 @@ import com.adib.fintrack.dto.UpdateProfileRequest;
 import com.adib.fintrack.entity.ProfileEntity;
 import com.adib.fintrack.exception.ApiException;
 import com.adib.fintrack.repository.ProfileRepository;
+import com.adib.fintrack.util.CooldownGuard;
 import com.adib.fintrack.util.JwtUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +31,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -50,6 +52,8 @@ public class ProfileService {
     private static final Duration RESET_TOKEN_TTL = Duration.ofHours(1);
     // Minimum gap between two reset emails for the same account
     private static final Duration RESET_REQUEST_COOLDOWN = Duration.ofSeconds(60);
+    // Minimum gap between two activation emails for the same address
+    private static final Duration ACTIVATION_EMAIL_COOLDOWN = Duration.ofSeconds(60);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final ProfileRepository profileRepository;
@@ -57,6 +61,7 @@ public class ProfileService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtUtil jwtUtil;
+    private final CooldownGuard cooldownGuard;
 
     @Value("${app.activation.url}")
     private String activationURL;
@@ -64,39 +69,66 @@ public class ProfileService {
     @Value("${finance.tracker.frontend.url}")
     private String frontendUrl;
 
-    // Registers an inactive profile and emails the activation link
+    // Profile photos must come from our own Cloudinary account (the app uploads them there)
+    @Value("${app.profile-image-prefix:https://res.cloudinary.com/dzz52jay7/}")
+    private String profileImagePrefix;
+
+    // Registers an inactive profile and emails the activation link. An account that was never activated
+    // can be registered again by its real owner: the unverified data is replaced and a new link is sent,
+    // so nobody can block an address by signing up with it first.
     public ProfileDto registerProfile(ProfileDto profileDto) {
         String fullName = requireFullName(profileDto.getFullName());
         String email = requireEmail(profileDto.getEmail());
         requireValidPassword(profileDto.getPassword());
+        String imageUrl = normalizeImageUrl(profileDto.getProfileImageUrl());
 
-        if (profileRepository.findByEmail(email).isPresent()) {
+        ProfileEntity existing = profileRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (existing != null && Boolean.TRUE.equals(existing.getIsActive())) {
             throw new ApiException(HttpStatus.CONFLICT, "An account with this email already exists");
         }
 
-        // Built field by field: client-supplied ids or flags must never reach the database
-        ProfileEntity newProfile = ProfileEntity.builder()
-                .fullName(fullName)
-                .email(email)
-                .password(passwordEncoder.encode(profileDto.getPassword()))
-                .profileImageUrl(normalizeImageUrl(profileDto.getProfileImageUrl()))
-                .isActive(false)
-                .activationToken(UUID.randomUUID().toString())
-                .build();
+        String cooldownKey = "activation:" + email;
+        if (!cooldownGuard.tryAcquire(cooldownKey, ACTIVATION_EMAIL_COOLDOWN)) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,
+                    "An activation email was sent a moment ago. Please check your inbox or wait a minute and try again");
+        }
+
+        // Fields are set one by one: client-supplied ids or flags must never reach the database
+        boolean isNew = existing == null;
+        ProfileEntity profile = isNew ? new ProfileEntity() : existing;
+        profile.setFullName(fullName);
+        profile.setEmail(email);
+        profile.setPassword(passwordEncoder.encode(profileDto.getPassword()));
+        profile.setProfileImageUrl(imageUrl);
+        profile.setIsActive(false);
+        // A new token also invalidates any activation link sent earlier
+        profile.setActivationToken(UUID.randomUUID().toString());
 
         try {
-            newProfile = profileRepository.save(newProfile);
+            profile = profileRepository.save(profile);
         } catch (DataIntegrityViolationException e) {
             // Two simultaneous sign-ups with the same email: the unique constraint catches the second
+            cooldownGuard.release(cooldownKey);
             throw new ApiException(HttpStatus.CONFLICT, "An account with this email already exists");
         }
 
-        // Send activation email
-        String activationLink = activationURL + "/api/v1.0/activate?token=" + newProfile.getActivationToken();
+        String activationLink = activationURL + "/api/v1.0/activate?token=" + profile.getActivationToken();
         String subject = "Activate your FinTrack account";
         String body = "Click on the following link to activate your FinTrack account: " + activationLink;
-        emailService.sendEmail(newProfile.getEmail(), subject, body);
-        return toDto(newProfile);
+
+        try {
+            emailService.sendEmail(profile.getEmail(), subject, body);
+        } catch (RuntimeException e) {
+            // Without the email the account is unusable, so a new sign-up must not be left stuck behind it
+            log.error("Activation email could not be sent for profile {}", profile.getId(), e);
+            if (isNew) {
+                profileRepository.delete(profile);
+            }
+            cooldownGuard.release(cooldownKey);
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "We could not send the activation email. Please try again in a moment");
+        }
+        return toDto(profile);
     }
 
     // Kept for callers that still map a DTO to an entity; registration no longer uses it
@@ -134,14 +166,14 @@ public class ProfileService {
     }
 
     public boolean isAccountActive(String email) {
-        return profileRepository.findByEmail(email)
+        return profileRepository.findByEmailIgnoreCase(email)
                 .map(ProfileEntity::getIsActive)
                 .orElse(false);
     }
 
     public ProfileEntity getCurrentProfile() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        return profileRepository.findByEmail(authentication.getName())
+        return profileRepository.findByEmailIgnoreCase(authentication.getName())
                 .orElseThrow(() -> new UsernameNotFoundException("Profile not found with email: " + authentication.getName()));
     }
 
@@ -150,7 +182,7 @@ public class ProfileService {
         if (email == null) {
             currentUser = getCurrentProfile();
         } else {
-            currentUser = profileRepository.findByEmail(email)
+            currentUser = profileRepository.findByEmailIgnoreCase(email)
                     .orElseThrow(() -> new UsernameNotFoundException("Profile not found with email: " + email));
         }
         return toDto(currentUser);
@@ -163,23 +195,29 @@ public class ProfileService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Email and password are required");
         }
 
+        String email = normalizeEmail(authDto.getEmail());
+
         try {
             authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(authDto.getEmail(), authDto.getPassword()));
+                    new UsernamePasswordAuthenticationToken(email, authDto.getPassword()));
         } catch (AuthenticationException e) {
             // One message for unknown emails and wrong passwords, so accounts cannot be enumerated
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
 
+        ProfileEntity profile = profileRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
+
         // Only reached with correct credentials
-        if (!isAccountActive(authDto.getEmail())) {
+        if (!Boolean.TRUE.equals(profile.getIsActive())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Account is not active. Please activate your account first.");
         }
 
-        String token = jwtUtil.generateToken(authDto.getEmail());
+        // The token subject is the stored email, which is what the JWT filter looks up later
+        String token = jwtUtil.generateToken(profile.getEmail());
         return Map.of(
                 "token", token,
-                "user", getPublicProfile(authDto.getEmail())
+                "user", toDto(profile)
         );
     }
 
@@ -221,7 +259,7 @@ public class ProfileService {
     public void requestPasswordReset(String rawEmail) {
         String email = requireEmail(rawEmail);
 
-        ProfileEntity profile = profileRepository.findByEmail(email).orElse(null);
+        ProfileEntity profile = profileRepository.findByEmailIgnoreCase(email).orElse(null);
         if (profile == null || !Boolean.TRUE.equals(profile.getIsActive())) return;
 
         LocalDateTime now = LocalDateTime.now();
@@ -249,7 +287,7 @@ public class ProfileService {
             emailService.sendEmail(profile.getEmail(), subject, body);
         } catch (RuntimeException e) {
             // A mail failure must not reveal that the account exists
-            log.error("Password reset email could not be sent to {}", profile.getEmail(), e);
+            log.error("Password reset email could not be sent for profile {}", profile.getId(), e);
         }
     }
 
@@ -303,6 +341,7 @@ public class ProfileService {
         return trimmed;
     }
 
+    // Returns the trimmed, lower-cased email: one address is always one account
     private String requireEmail(String email) {
         if (email == null || email.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Email is required");
@@ -312,7 +351,11 @@ public class ProfileService {
         if (trimmed.length() > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.matcher(trimmed).matches()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a valid email address");
         }
-        return trimmed;
+        return normalizeEmail(trimmed);
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     private void requireValidPassword(String password) {
@@ -325,13 +368,13 @@ public class ProfileService {
         }
     }
 
-    // Blank means "no photo"; anything else must be a secure URL
+    // Blank means "no photo"; anything else must be an image uploaded to our own Cloudinary account
     private String normalizeImageUrl(String url) {
         if (url == null || url.isBlank()) return null;
 
         String trimmed = url.trim();
-        if (!trimmed.startsWith("https://")) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Profile image must be a secure (https) URL");
+        if (!trimmed.startsWith(profileImagePrefix)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Profile image must be uploaded through FinTrack");
         }
         if (trimmed.length() > MAX_IMAGE_URL_LENGTH) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Profile image URL is too long");

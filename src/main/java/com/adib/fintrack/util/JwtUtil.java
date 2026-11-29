@@ -2,6 +2,7 @@ package com.adib.fintrack.util;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
@@ -21,15 +22,29 @@ import java.util.function.Function;
 @Component
 public class JwtUtil {
 
-    @Value("${JWT_SECRET_KEY}")
-    private String SECRET_KEY;
+    // HS256 needs a key of at least 256 bits
+    private static final int MIN_SECRET_BYTES = 32;
+    // This value was once committed to git, so it must never be accepted again
+    private static final String LEAKED_SECRET = "myVerySecretKeyForJWTTokenGenerationThatIsAtLeast256BitsLong";
+
+    // No default on purpose: the app must not start without a real secret
+    @Value("${jwt.secret}")
+    private String secret;
 
     @Value("${jwt.expiration:86400000}") // 24 hours in milliseconds
-    private Long JWT_EXPIRATION;
+    private Long jwtExpiration;
 
-    private SecretKey getSigningKey() {
-        byte[] keyBytes = SECRET_KEY.getBytes(StandardCharsets.UTF_8);
-        return new SecretKeySpec(keyBytes, "HmacSHA256");
+    private SecretKey signingKey;
+
+    @PostConstruct
+    void init() {
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException("jwt.secret must be set and at least " + MIN_SECRET_BYTES + " bytes long");
+        }
+        if (LEAKED_SECRET.equals(secret)) {
+            throw new IllegalStateException("jwt.secret uses a value that was published in git; generate a new one");
+        }
+        signingKey = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
     }
 
     public String extractUsername(String token) {
@@ -51,7 +66,7 @@ public class JwtUtil {
 
     private Claims extractAllClaims(String token) {
         return Jwts.parser()
-                .verifyWith(getSigningKey())
+                .verifyWith(signingKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
@@ -86,8 +101,8 @@ public class JwtUtil {
                 .claims(claims)
                 .subject(subject)
                 .issuedAt(new Date(System.currentTimeMillis()))
-                .expiration(new Date(System.currentTimeMillis() + JWT_EXPIRATION))
-                .signWith(getSigningKey())
+                .expiration(new Date(System.currentTimeMillis() + jwtExpiration))
+                .signWith(signingKey)
                 .compact();
     }
 

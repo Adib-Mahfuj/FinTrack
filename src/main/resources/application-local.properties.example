@@ -1,0 +1,20 @@
+# Copy this file to application-local.properties (it is git-ignored) and fill in your own values.
+# Run the backend with the "local" profile, e.g. set SPRING_PROFILES_ACTIVE=local in your IDE run configuration.
+
+spring.datasource.url=jdbc:mysql://localhost:3306/YOUR_DATABASE
+spring.datasource.username=YOUR_DB_USER
+spring.datasource.password=YOUR_DB_PASSWORD
+
+# At least 32 characters, e.g. generated with: openssl rand -base64 48
+jwt.secret=PASTE_A_LONG_RANDOM_VALUE_HERE
+
+brevo.api.key=YOUR_BREVO_API_KEY
+brevo.sender.email=YOUR_VERIFIED_SENDER_EMAIL
+
+finance.tracker.frontend.url=http://localhost:5173
+app.activation.url=http://localhost:8080
+
+# The Vite dev server, also when opened from a phone on the same Wi-Fi
+app.cors.allowed-origins=http://localhost:5173,http://127.0.0.1:5173,http://192.168.*:*
+
+spring.jpa.show-sql=true

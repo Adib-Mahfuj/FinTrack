@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -13,6 +14,8 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "tbl_profiles")
 @Data
+// Secrets must never end up in logs through toString()
+@ToString(exclude = {"password", "activationToken", "passwordResetToken"})
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder

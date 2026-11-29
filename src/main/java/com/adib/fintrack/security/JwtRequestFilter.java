@@ -11,6 +11,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -47,9 +48,9 @@ public class JwtRequestFilter extends OncePerRequestFilter {
 
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
 
-            UserDetails userDetails = this.userDetailsService.loadUserByUsername(username);
+            UserDetails userDetails = loadUser(username);
 
-            if (jwtUtil.validateToken(jwt, userDetails)) {
+            if (userDetails != null && isActive(userDetails) && jwtUtil.validateToken(jwt, userDetails)) {
 
                 if (isIssuedBeforePasswordChange(jwt, userDetails)) {
                     // Not authenticated: the request ends in the normal 401 and the app sends the user to login
@@ -68,6 +69,20 @@ public class JwtRequestFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    // A token of a deleted account must end in a normal 401, not a 500
+    private UserDetails loadUser(String username) {
+        try {
+            return userDetailsService.loadUserByUsername(username);
+        } catch (UsernameNotFoundException e) {
+            logger.warn("JWT rejected: the account no longer exists");
+            return null;
+        }
+    }
+
+    private boolean isActive(UserDetails userDetails) {
+        return !(userDetails instanceof AppUserDetails appUser) || appUser.isActive();
     }
 
     // Tokens issued before the password last changed must stop working

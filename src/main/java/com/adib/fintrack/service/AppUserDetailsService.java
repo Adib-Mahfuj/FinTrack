@@ -16,12 +16,14 @@ public class AppUserDetailsService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        ProfileEntity existingProfile = profileRepository.findByEmail(email)
+        // Emails are matched without case, so "A@x.com" and "a@x.com" are the same account on every database
+        ProfileEntity existingProfile = profileRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new UsernameNotFoundException("Profile not found with email: " + email));
         return new AppUserDetails(
                 existingProfile.getEmail(),
                 existingProfile.getPassword(),
-                existingProfile.getPasswordChangedAt()
+                existingProfile.getPasswordChangedAt(),
+                Boolean.TRUE.equals(existingProfile.getIsActive())
         );
     }
 }
