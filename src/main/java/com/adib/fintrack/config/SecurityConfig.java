@@ -85,6 +85,8 @@ public class SecurityConfig {
         configuration.setAllowedOriginPatterns(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Cache-Control", "Content-Type", "Accept"));
+        // Without this the browser hides Retry-After from the frontend
+        configuration.setExposedHeaders(List.of("Retry-After"));
         // The token travels in the Authorization header, so cookies and credentials are not needed
         configuration.setAllowCredentials(false);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

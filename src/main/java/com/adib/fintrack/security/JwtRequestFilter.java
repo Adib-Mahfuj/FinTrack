@@ -40,9 +40,10 @@ public class JwtRequestFilter extends OncePerRequestFilter {
             try {
                 username = jwtUtil.extractUsername(jwt);
             } catch (ExpiredJwtException e) {
-                logger.warn("JWT Token expired");
+                // Routine: sessions expire. Debug level keeps bad tokens from flooding the log
+                logger.debug("JWT Token expired");
             } catch (Exception e) {
-                logger.error("JWT Token parsing error: " + e.getMessage());
+                logger.debug("JWT Token rejected: " + e.getClass().getSimpleName());
             }
         }
 
@@ -54,7 +55,7 @@ public class JwtRequestFilter extends OncePerRequestFilter {
 
                 if (isIssuedBeforePasswordChange(jwt, userDetails)) {
                     // Not authenticated: the request ends in the normal 401 and the app sends the user to login
-                    logger.warn("JWT rejected: issued before the last password change");
+                    logger.debug("JWT rejected: issued before the last password change");
                 } else {
                     UsernamePasswordAuthenticationToken authToken =
                             new UsernamePasswordAuthenticationToken(
@@ -76,7 +77,7 @@ public class JwtRequestFilter extends OncePerRequestFilter {
         try {
             return userDetailsService.loadUserByUsername(username);
         } catch (UsernameNotFoundException e) {
-            logger.warn("JWT rejected: the account no longer exists");
+            logger.debug("JWT rejected: the account no longer exists");
             return null;
         }
     }

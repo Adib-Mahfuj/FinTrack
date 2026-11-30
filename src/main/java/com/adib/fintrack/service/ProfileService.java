@@ -7,6 +7,7 @@ import com.adib.fintrack.dto.UpdateProfileRequest;
 import com.adib.fintrack.entity.ProfileEntity;
 import com.adib.fintrack.exception.ApiException;
 import com.adib.fintrack.repository.ProfileRepository;
+import com.adib.fintrack.security.AuthRateLimits;
 import com.adib.fintrack.util.CooldownGuard;
 import com.adib.fintrack.util.JwtUtil;
 import lombok.RequiredArgsConstructor;
@@ -55,6 +56,7 @@ public class ProfileService {
     // Minimum gap between two activation emails for the same address
     private static final Duration ACTIVATION_EMAIL_COOLDOWN = Duration.ofSeconds(60);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final String INVALID_RESET_LINK = "This reset link is invalid or has expired";
 
     private final ProfileRepository profileRepository;
     private final EmailService emailService;
@@ -62,6 +64,7 @@ public class ProfileService {
     private final AuthenticationManager authenticationManager;
     private final JwtUtil jwtUtil;
     private final CooldownGuard cooldownGuard;
+    private final AuthRateLimits rateLimits;
 
     @Value("${app.activation.url}")
     private String activationURL;
@@ -76,7 +79,9 @@ public class ProfileService {
     // Registers an inactive profile and emails the activation link. An account that was never activated
     // can be registered again by its real owner: the unverified data is replaced and a new link is sent,
     // so nobody can block an address by signing up with it first.
-    public ProfileDto registerProfile(ProfileDto profileDto) {
+    public ProfileDto registerProfile(ProfileDto profileDto, String clientIp) {
+        rateLimits.checkRegister(clientIp);
+
         String fullName = requireFullName(profileDto.getFullName());
         String email = requireEmail(profileDto.getEmail());
         requireValidPassword(profileDto.getPassword());
@@ -188,22 +193,26 @@ public class ProfileService {
         return toDto(currentUser);
     }
 
-    // Verifies credentials, then the activation status, and issues a JWT
-    public Map<String, Object> authenticateAndGenerateToken(AuthDto authDto) {
+    // Verifies credentials, then the activation status, and issues a JWT.
+    // Too many failed attempts end in 429 before the password is even checked.
+    public Map<String, Object> authenticateAndGenerateToken(AuthDto authDto, String clientIp) {
         if (authDto.getEmail() == null || authDto.getEmail().isBlank()
                 || authDto.getPassword() == null || authDto.getPassword().isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Email and password are required");
         }
 
         String email = normalizeEmail(authDto.getEmail());
+        rateLimits.checkLogin(clientIp, email);
 
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(email, authDto.getPassword()));
         } catch (AuthenticationException e) {
+            rateLimits.recordLoginFailure(clientIp, email);
             // One message for unknown emails and wrong passwords, so accounts cannot be enumerated
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
+        rateLimits.recordLoginSuccess(clientIp, email);
 
         ProfileEntity profile = profileRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
@@ -235,11 +244,16 @@ public class ProfileService {
     // so a fresh token is returned to keep the current session signed in.
     public String changePassword(ChangePasswordRequest request) {
         ProfileEntity profile = getCurrentProfile();
+        String userKey = normalizeEmail(profile.getEmail());
+        // Stops a stolen token from being used to guess the current password
+        rateLimits.checkChangePassword(userKey);
 
         String currentPassword = request.getCurrentPassword();
         if (currentPassword == null || !passwordEncoder.matches(currentPassword, profile.getPassword())) {
+            rateLimits.recordChangePasswordFailure(userKey);
             throw new ApiException(HttpStatus.BAD_REQUEST, "Current password is incorrect");
         }
+        rateLimits.clearChangePassword(userKey);
 
         requireValidPassword(request.getNewPassword());
         if (request.getNewPassword().equals(currentPassword)) {
@@ -248,16 +262,22 @@ public class ProfileService {
 
         profile.setPassword(passwordEncoder.encode(request.getNewPassword()));
         profile.setPasswordChangedAt(LocalDateTime.now());
+        // A reset link sent earlier must not outlive the password it was meant to replace
+        profile.setPasswordResetToken(null);
+        profile.setPasswordResetExpiresAt(null);
         profileRepository.save(profile);
 
         // Issued after passwordChangedAt, so it passes the filter's check
         return jwtUtil.generateToken(profile.getEmail());
     }
 
-    // Emails a one-hour reset link. Unknown, inactive and rate-limited requests return silently,
-    // so the response never reveals whether an account exists.
-    public void requestPasswordReset(String rawEmail) {
+    // Emails a one-hour reset link. Unknown, inactive and cooling-down requests return silently,
+    // so the response never reveals whether an account exists. The email is sent in the background,
+    // so the response time does not reveal it either.
+    public void requestPasswordReset(String rawEmail, String clientIp) {
         String email = requireEmail(rawEmail);
+        // Counted before the lookup: the answer must not depend on whether the account exists
+        rateLimits.checkForgotPassword(clientIp, email);
 
         ProfileEntity profile = profileRepository.findByEmailIgnoreCase(email).orElse(null);
         if (profile == null || !Boolean.TRUE.equals(profile.getIsActive())) return;
@@ -283,34 +303,33 @@ public class ProfileService {
                 <p>If you did not request this, you can safely ignore this email.</p>
                 """.formatted(resetLink);
 
-        try {
-            emailService.sendEmail(profile.getEmail(), subject, body);
-        } catch (RuntimeException e) {
-            // A mail failure must not reveal that the account exists
-            log.error("Password reset email could not be sent for profile {}", profile.getId(), e);
-        }
+        // A mail failure is logged by the mail service and never shown to the caller
+        emailService.sendEmailAsync(profile.getEmail(), subject, body);
     }
 
     // Sets a new password for a valid, unexpired token and consumes the token
     public void resetPassword(String token, String newPassword) {
-        ProfileEntity profile = (token == null || token.isBlank())
+        String tokenHash = (token == null || token.isBlank()) ? null : hashToken(token.trim());
+        ProfileEntity profile = tokenHash == null
                 ? null
-                : profileRepository.findByPasswordResetToken(hashToken(token.trim())).orElse(null);
+                : profileRepository.findByPasswordResetToken(tokenHash).orElse(null);
 
+        // Cheap check first, so an invalid link never costs a password hash
         if (profile == null
                 || profile.getPasswordResetExpiresAt() == null
                 || profile.getPasswordResetExpiresAt().isBefore(LocalDateTime.now())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "This reset link is invalid or has expired");
+            throw new ApiException(HttpStatus.BAD_REQUEST, INVALID_RESET_LINK);
         }
 
         requireValidPassword(newPassword);
 
-        profile.setPassword(passwordEncoder.encode(newPassword));
-        // Every JWT issued before this moment stops working
-        profile.setPasswordChangedAt(LocalDateTime.now());
-        profile.setPasswordResetToken(null);
-        profile.setPasswordResetExpiresAt(null);
-        profileRepository.save(profile);
+        // One conditional UPDATE sets the password, stamps passwordChangedAt (every older JWT stops
+        // working) and clears the token, so two simultaneous requests cannot both succeed
+        int updated = profileRepository.resetPasswordByToken(
+                tokenHash, passwordEncoder.encode(newPassword), LocalDateTime.now());
+        if (updated == 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, INVALID_RESET_LINK);
+        }
     }
 
     private String generateResetToken() {

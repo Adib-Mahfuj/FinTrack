@@ -2,9 +2,12 @@ package com.adib.fintrack.repository;
 
 import com.adib.fintrack.entity.ProfileEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -17,6 +20,26 @@ public interface ProfileRepository extends JpaRepository<ProfileEntity, Long> {
 
     Optional<ProfileEntity> findByActivationToken(String activationToken);
     Optional<ProfileEntity> findByPasswordResetToken(String passwordResetToken);
+
+    // Sets the new password and consumes the reset token in one atomic statement. Returns 0 when the token
+    // is unknown, already used or expired, so a token can never be used twice, even by parallel requests.
+    // A bulk update skips @UpdateTimestamp, hence updatedAt is set here.
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            update ProfileEntity p
+            set p.password = :password,
+                p.passwordChangedAt = :now,
+                p.updatedAt = :now,
+                p.passwordResetToken = null,
+                p.passwordResetExpiresAt = null
+            where p.passwordResetToken = :tokenHash
+              and p.passwordResetExpiresAt > :now
+              and p.isActive = true
+            """)
+    int resetPasswordByToken(@Param("tokenHash") String tokenHash,
+                             @Param("password") String password,
+                             @Param("now") LocalDateTime now);
 
     // Only activated accounts: scheduled emails must never reach unverified addresses
     @Query("select p from ProfileEntity p where p.isActive = true")

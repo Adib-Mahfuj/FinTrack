@@ -7,6 +7,7 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
@@ -44,6 +45,17 @@ public class EmailService {
     public void sendEmail(String to, String subject, String body) {
         send(buildPayload(to, subject, body), to);
         log.info("Email sent successfully to: {}", maskEmail(to));
+    }
+
+    // Sends in the background and never throws. For flows where the caller must not wait for the mail API
+    // or learn whether the send worked (password reset); failures are logged by send().
+    @Async
+    public void sendEmailAsync(String to, String subject, String body) {
+        try {
+            sendEmail(to, subject, body);
+        } catch (RuntimeException e) {
+            log.warn("Background email to {} was not delivered", maskEmail(to));
+        }
     }
 
     public void sendEmailWithAttachment(String to, String subject, String body,
