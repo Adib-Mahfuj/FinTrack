@@ -25,7 +25,7 @@ public class ProfileEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String fullName;
-    @Column(unique = true)
+    // Unique case-insensitively through the lower(email) index created in V1__init_schema.sql
     private String email;
     private String password;
     private String profileImageUrl;

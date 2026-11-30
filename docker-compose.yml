@@ -1,0 +1,25 @@
+# Local development database only. Production uses a managed PostgreSQL.
+# Start: docker compose up -d      Stop: docker compose down      Wipe data: docker compose down -v
+services:
+  postgres:
+    image: postgres:17
+    container_name: fintrack-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fintrack
+      # Same variables the app reads, with a dev-only fallback
+      POSTGRES_USER: ${DB_USERNAME:-fintrack}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-fintrack}
+    ports:
+      # Bound to localhost only, so the dev password is not reachable from the network
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - fintrack-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d fintrack"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  fintrack-pgdata:

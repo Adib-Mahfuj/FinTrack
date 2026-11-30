@@ -30,6 +30,8 @@ public class IncomeEntity {
 
     private LocalDate date;
 
+    // numeric(15,2) in the database; the validator caps values far below that
+    @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
     @Column(updatable = false)
