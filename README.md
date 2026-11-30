@@ -24,6 +24,7 @@ Secure authentication, income and expense tracking, category management, advance
 - [Project Structure](#project-structure)
 - [Getting Started](#getting-started)
 - [Configuration](#configuration)
+- [Database Migrations](#database-migrations)
 - [API Overview](#api-overview)
 - [Authentication](#authentication)
 - [Frontend](#frontend)
@@ -48,7 +49,7 @@ FinTrack Backend is a Spring Boot REST API that powers the FinTrack personal fin
 - **Excel export** — Download transactions as an `.xlsx` file
 - **Email delivery** — Transactional emails and daily reminders through Brevo
 - **Profile support** — User profile data with photo URL storage
-- **Database flexibility** — MySQL for local development, PostgreSQL for deployment
+- **Versioned schema** — PostgreSQL with Flyway migrations
 
 ## Tech Stack
 
@@ -58,7 +59,7 @@ FinTrack Backend is a Spring Boot REST API that powers the FinTrack personal fin
 | Framework | Spring Boot 4.0.0 |
 | Security | Spring Security, JWT |
 | Persistence | Spring Data JPA (Hibernate) |
-| Database | MySQL (local), PostgreSQL (production) |
+| Database | PostgreSQL, Flyway migrations |
 | Email | Brevo |
 | Utilities | Lombok |
 | Build tool | Maven |
@@ -80,7 +81,7 @@ Client (React)
  Repository   → Data access (Spring Data JPA)
       │
       ▼
-  Database    → MySQL / PostgreSQL
+  Database    → PostgreSQL
 ```
 
 DTOs are used to separate API contracts from JPA entities.
@@ -92,17 +93,15 @@ FinTrack/
 ├── src/
 │   ├── main/
 │   │   ├── java/.../
-│   │   │   ├── config/        # Security configuration
 │   │   │   ├── controller/    # REST controllers
 │   │   │   ├── service/       # Business logic
 │   │   │   ├── repository/    # Spring Data JPA repositories
-│   │   │   ├── exception/     # Global exception handler
 │   │   │   ├── entity/        # JPA entities
 │   │   │   ├── dto/           # Request and response objects
 │   │   │   ├── security/      # JWT filter and security configuration
-│   │   │   ├── util/          # JWT util and Transaction validator
 │   │   │   └── ...
 │   │   └── resources/
+│   │       ├── db/migration/  # Flyway migrations
 │   │       └── application.properties
 │   └── test/
 ├── pom.xml
@@ -115,7 +114,7 @@ FinTrack/
 
 - Java 21 (JDK)
 - Maven 3.9+
-- MySQL 8+ (local development)
+- Docker (runs the local PostgreSQL database)
 - A [Brevo](https://www.brevo.com/) account for email delivery
 
 ### Installation
@@ -127,13 +126,14 @@ git clone https://github.com/Adib-Mahfuj/FinTrack.git
 # 2. Move into the project directory
 cd FinTrack
 
-# 3. Create the local database
-mysql -u ***REMOVED*** -p -e "CREATE DATABASE fintrack;"
+# 3. Start the local PostgreSQL database
+docker compose up -d
 
 # 4. Configure the application (see the next section)
+cp src/main/resources/application-local.properties.example src/main/resources/application-local.properties
 
-# 5. Run the application
-mvn spring-boot:run
+# 5. Run the application with the local profile (Flyway creates the schema on first start)
+SPRING_PROFILES_ACTIVE=local mvn spring-boot:run
 ```
 
 The API will be available at `http://localhost:8080`.
@@ -147,28 +147,25 @@ java -jar target/*.jar
 
 ## Configuration
 
+Configure the application in `src/main/resources/application.properties`, or use environment variables. Do not commit real secrets.
+
 ```properties
 server.port=8080
 
-# Database (MySQL)
-spring.datasource.url=jdbc:mysql://localhost:3306/fintrackappdb
-spring.datasource.username=***REMOVED***
-spring.datasource.password=***REMOVED***
+# Database (PostgreSQL)
+spring.datasource.url=${POSTGRES_URL}
+spring.datasource.username=${POSTGRES_USERNAME}
+spring.datasource.password=${POSTGRES_PASSWORD}
 
-# JPA
-spring.jpa.hibernate.ddl-auto=update
-
-# Brevo (Email)
-brevo.api.key=${BREVO_API_KEY}
-brevo.sender.email=${BREVO_FROM_EMAIL}
+# Schema is managed by Flyway (src/main/resources/db/migration)
+spring.flyway.enabled=true
+spring.jpa.hibernate.ddl-auto=validate
 
 # JWT
-jwt.secret=${JWT_SECRET_KEY}
-jwt.expiration=86400000
+jwt.secret=your_long_random_secret
 
-# Frontend & Backend URLs
-finance.tracker.frontend.url=${FINTRACK_FRONTEND_URL}
-app.activation.url=${FINTRACK_BACKEND_URL}
+# Brevo (email)
+brevo.api.key=your_brevo_api_key
 ```
 
 | Setting | Description |
@@ -178,14 +175,18 @@ app.activation.url=${FINTRACK_BACKEND_URL}
 | `jwt.secret` | Secret key used to sign JWT tokens |
 | `brevo.api.key` | API key used for sending email through Brevo |
 
-**Switching to PostgreSQL for deployment:** replace the datasource URL with a PostgreSQL JDBC URL and make sure the PostgreSQL driver is included in `pom.xml`.
+### Database migrations
+
+The schema lives in `src/main/resources/db/migration` and is applied by Flyway when the application starts.
+To change the schema, add a new file such as `V2__add_budget_table.sql`. Never edit a migration that has already been applied.
+Hibernate runs with `ddl-auto=validate`, so the application refuses to start if the entities and the schema differ.
 
 ## API Overview
 
 | Module | Base Path | Description |
 | --- | --- | --- |
-| Authentication | `/register`| Registration, login, and account access |
-| Categories | `/categories`| Create, read, update and delete categories |
+| Authentication | — | Registration, login, and account access |
+| Categories | — | Create, read, and update categories |
 | Income | `/incomes` | Manage income records |
 | Expense | `/expenses` | Manage expense records |
 | Filter | `/filter` | Filter and sort transactions |
@@ -208,6 +209,9 @@ The React client lives in a separate repository:
 ## Roadmap
 
 - [ ] Deploy the API (live URL will be added here)
+- [ ] Add a global exception handler
+- [ ] Add category deletion
+- [ ] Add unit and integration tests
 - [ ] Add API documentation with OpenAPI / Swagger
 
 ## Contributing
@@ -230,5 +234,5 @@ Distributed under the MIT License. See [`LICENSE`](LICENSE) for details.
 Junior Full-Stack Developer (React & Spring Boot)
 
 - GitHub: [@Adib-Mahfuj](https://github.com/Adib-Mahfuj)
-- LinkedIn: [Adib Mahfuj](https://www.linkedin.com/in/adibmahfuj/)
+- LinkedIn: [Adib Mahfuj](https://www.linkedin.com/in/adib-mahfuj-669493398)
 - Email: adibmahfuj.dev@gmail.com
