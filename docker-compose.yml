@@ -8,8 +8,8 @@ services:
     environment:
       POSTGRES_DB: fintrack
       # Same variables the app reads, with a dev-only fallback
-      POSTGRES_USER: ${DB_USERNAME:-fintrack}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-fintrack}
+      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is required}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
     ports:
       # Bound to localhost only, so the dev password is not reachable from the network
       - "127.0.0.1:5432:5432"
