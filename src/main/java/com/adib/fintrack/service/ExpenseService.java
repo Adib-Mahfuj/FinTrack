@@ -1,14 +1,19 @@
 package com.adib.fintrack.service;
 
 import com.adib.fintrack.dto.ExpenseDto;
+import com.adib.fintrack.dto.PageResponse;
 import com.adib.fintrack.entity.CategoryEntity;
 import com.adib.fintrack.entity.ExpenseEntity;
 import com.adib.fintrack.entity.ProfileEntity;
 import com.adib.fintrack.exception.ApiException;
 import com.adib.fintrack.repository.CategoryRepository;
 import com.adib.fintrack.repository.ExpenseRepository;
+import com.adib.fintrack.util.PageParams;
+import com.adib.fintrack.util.SearchText;
 import com.adib.fintrack.util.TransactionValidator;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,6 +25,9 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class ExpenseService {
+
+    // Newest first; the id breaks ties so a page never repeats or skips a row
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("date"), Sort.Order.desc("id"));
 
     private final ProfileService profileService;
     private final CategoryRepository categoryRepository;
@@ -55,8 +63,19 @@ public class ExpenseService {
         LocalDate now = LocalDate.now();
         LocalDate startDate = now.withDayOfMonth(1);
         LocalDate endDate = now.withDayOfMonth(now.lengthOfMonth());
-        List<ExpenseEntity> list = expenseRepository.findByProfileIdAndDateBetween(profile.getId(), startDate, endDate);
+        List<ExpenseEntity> list = expenseRepository.findByProfileIdAndDateBetweenOrderByDateAscIdAsc(profile.getId(), startDate, endDate);
         return list.stream().map(this::toDto).toList();
+    }
+
+    // One page of the current calendar month, newest first
+    public PageResponse<ExpenseDto> getCurrentMonthExpensesPage(Integer page, Integer size) {
+        ProfileEntity profile = profileService.getCurrentProfile();
+        LocalDate now = LocalDate.now();
+        LocalDate startDate = now.withDayOfMonth(1);
+        LocalDate endDate = now.withDayOfMonth(now.lengthOfMonth());
+        Pageable pageable = PageParams.of(page, size, NEWEST_FIRST);
+        Page<ExpenseEntity> result = expenseRepository.findByProfileIdAndDateBetween(profile.getId(), startDate, endDate, pageable);
+        return PageResponse.from(result.map(this::toDto));
     }
 
     // Deletes an expense owned by the current user
@@ -70,7 +89,7 @@ public class ExpenseService {
     // Latest 5 expenses of the current user
     public List<ExpenseDto> getLatest5ExpensesForCurrentUser() {
         ProfileEntity profile = profileService.getCurrentProfile();
-        List<ExpenseEntity> list = expenseRepository.findTop5ByProfileIdOrderByDateDesc(profile.getId());
+        List<ExpenseEntity> list = expenseRepository.findTop5ByProfileIdOrderByDateDescIdDesc(profile.getId());
         return list.stream().map(this::toDto).toList();
     }
 
@@ -81,12 +100,24 @@ public class ExpenseService {
         return total != null ? total : BigDecimal.ZERO;
     }
 
-    // Filtered and sorted expenses
+    // Filtered and sorted expenses, unpaged: only for bounded date ranges
     public List<ExpenseDto> filterExpenses(LocalDate startDate, LocalDate endDate, String keyword, Sort sort) {
         ProfileEntity profile = profileService.getCurrentProfile();
         List<ExpenseEntity> list = expenseRepository.findByProfileIdAndDateBetweenAndNameContainingIgnoreCase(
                 profile.getId(), startDate, endDate, keyword, sort);
         return list.stream().map(this::toDto).toList();
+    }
+
+    // One page of filtered expenses plus the total amount of every match, not just this page
+    public PageResponse<ExpenseDto> searchExpenses(LocalDate startDate, LocalDate endDate, String keyword, Pageable pageable) {
+        ProfileEntity profile = profileService.getCurrentProfile();
+        String pattern = SearchText.containsPattern(keyword);
+
+        Page<ExpenseEntity> result = expenseRepository.search(profile.getId(), startDate, endDate, pattern, pageable);
+        BigDecimal total = expenseRepository.sumSearch(profile.getId(), startDate, endDate, pattern);
+
+        return PageResponse.from(result.map(this::toDto))
+                .withTotalAmount(total != null ? total : BigDecimal.ZERO);
     }
 
     // Used by the notification job (runs outside a web request)

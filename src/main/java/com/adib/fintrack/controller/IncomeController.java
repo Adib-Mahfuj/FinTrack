@@ -1,13 +1,12 @@
 package com.adib.fintrack.controller;
 
 import com.adib.fintrack.dto.IncomeDto;
+import com.adib.fintrack.dto.PageResponse;
 import com.adib.fintrack.service.IncomeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
@@ -22,10 +21,12 @@ public class IncomeController {
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
+    // One page of the current month, newest first; page is 0-based
     @GetMapping
-    public ResponseEntity<List<IncomeDto>> getIncomes() {
-        List<IncomeDto> expenses = incomeService.getCurrentMonthIncomesForCurrentUser();
-        return ResponseEntity.ok(expenses);
+    public ResponseEntity<PageResponse<IncomeDto>> getIncomes(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        return ResponseEntity.ok(incomeService.getCurrentMonthIncomesPage(page, size));
     }
 
     @DeleteMapping("/{id}")

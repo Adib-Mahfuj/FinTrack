@@ -13,4 +13,6 @@ public class FilterDto {
     private String keyword;
     private String sortField; //date, amount, name
     private String sortOrder; //asc or dsc
+    private Integer page;     // 0-based, filter endpoint only
+    private Integer size;     // capped by the server, filter endpoint only
 }
