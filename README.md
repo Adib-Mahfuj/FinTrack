@@ -276,9 +276,3 @@ Junior Full-Stack Developer (React & Spring Boot)
 - GitHub: [@Adib-Mahfuj](https://github.com/Adib-Mahfuj)
 - LinkedIn: [Adib Mahfuj](https://www.linkedin.com/in/adib-mahfuj-669493398)
 - Email: adibmahfuj.dev@gmail.com
-````
-````
-
-Duita jinish ektu check kore nio:
-1. Roadmap-e "unit tests" o chilo, kintu tomar testing section-e shudhu integration tests er kotha ache. Unit test na thakle item ta "Add integration tests" bole `[x]` rakhte paro.
-2. Features-e je account security bullet add korsi, seta tomar tests er list theke neya, tai real feature er sathe milay dekho.
