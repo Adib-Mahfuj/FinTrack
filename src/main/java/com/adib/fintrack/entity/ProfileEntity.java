@@ -41,6 +41,9 @@ public class ProfileEntity {
     private LocalDateTime passwordResetExpiresAt;
     // Tokens issued before this moment are rejected; null means the password was never changed
     private LocalDateTime passwordChangedAt;
+    // When the user agreed to the Terms and Privacy Policy at sign-up, and to which version (null for older accounts)
+    private LocalDateTime termsAcceptedAt;
+    private String termsVersion;
 
     @PrePersist
     public void prePersist() {

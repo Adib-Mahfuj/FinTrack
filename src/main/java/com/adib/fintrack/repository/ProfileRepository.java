@@ -45,4 +45,17 @@ public interface ProfileRepository extends JpaRepository<ProfileEntity, Long> {
     @Query("select p from ProfileEntity p where p.isActive = true")
     List<ProfileEntity> findAllActive();
 
+    // Account deletion: the profile row itself (its incomes, expenses and categories must be gone first)
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from ProfileEntity p where p.id = :profileId")
+    int deleteProfileById(@Param("profileId") Long profileId);
+
+    // Accounts that never activated their email and were last touched before the cutoff.
+    // They cannot sign in, so they own no categories, incomes or expenses.
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from ProfileEntity p where p.isActive = false and p.updatedAt < :cutoff")
+    int deleteUnactivatedUpdatedBefore(@Param("cutoff") LocalDateTime cutoff);
+
 }

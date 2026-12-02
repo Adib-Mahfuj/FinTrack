@@ -49,6 +49,8 @@ public class SecurityConfig {
                                 "/reset-password",
                                 "/health",
                                 "/status",
+                                // Called by the website to wake the server and database; changes no data
+                                "/warmup",
                                 // Without this, every error page is blocked and surfaces as an empty 401/403
                                 "/error"
                         ).permitAll()

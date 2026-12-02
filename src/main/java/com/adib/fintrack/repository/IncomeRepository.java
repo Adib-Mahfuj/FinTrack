@@ -1,13 +1,16 @@
 package com.adib.fintrack.repository;
 
+import com.adib.fintrack.dto.TransactionExportRow;
 import com.adib.fintrack.entity.IncomeEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -86,4 +89,20 @@ public interface IncomeRepository extends JpaRepository<IncomeEntity, Long> {
 
     // Number of incomes using a category (blocks category deletion)
     long countByCategoryId(Long categoryId);
+
+    // Account deletion: removes every income of a profile in one statement, without loading rows
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM IncomeEntity i WHERE i.profile.id = :profileId")
+    int deleteAllByProfileId(@Param("profileId") Long profileId);
+
+    // Data export: one batch of plain rows after the given id (keyset paging), so no entities pile up in memory
+    @Query("SELECT new com.adib.fintrack.dto.TransactionExportRow(i.id, i.name, i.icon, i.date, i.amount, "
+            + "i.category.name, i.createdAt) "
+            + "FROM IncomeEntity i WHERE i.profile.id = :profileId AND i.id > :afterId ORDER BY i.id ASC")
+    List<TransactionExportRow> findExportRows(
+            @Param("profileId") Long profileId,
+            @Param("afterId") Long afterId,
+            Pageable pageable
+    );
 }

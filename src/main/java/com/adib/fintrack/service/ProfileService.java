@@ -43,6 +43,8 @@ import java.util.regex.Pattern;
 public class ProfileService {
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+    // The version label of the Terms and Privacy Policy the user agreed to, e.g. 2026-12-02
+    private static final Pattern TERMS_VERSION_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,20}$");
     private static final int MAX_NAME_LENGTH = 100;
     private static final int MAX_EMAIL_LENGTH = 255;
     private static final int MIN_PASSWORD_LENGTH = 8;
@@ -86,6 +88,9 @@ public class ProfileService {
         String email = requireEmail(profileDto.getEmail());
         requireValidPassword(profileDto.getPassword());
         String imageUrl = normalizeImageUrl(profileDto.getProfileImageUrl());
+        // Optional on purpose: older clients do not send it. The website always does.
+        boolean acceptedTerms = Boolean.TRUE.equals(profileDto.getAcceptedTerms());
+        String termsVersion = acceptedTerms ? normalizeTermsVersion(profileDto.getTermsVersion()) : null;
 
         ProfileEntity existing = profileRepository.findByEmailIgnoreCase(email).orElse(null);
         if (existing != null && Boolean.TRUE.equals(existing.getIsActive())) {
@@ -108,6 +113,13 @@ public class ProfileService {
         profile.setIsActive(false);
         // A new token also invalidates any activation link sent earlier
         profile.setActivationToken(UUID.randomUUID().toString());
+        profile.setTermsAcceptedAt(acceptedTerms ? LocalDateTime.now() : null);
+        profile.setTermsVersion(termsVersion);
+        if (isNew) {
+            // A token of an earlier, deleted account with the same email was issued before this moment,
+            // so it can never work for this new account
+            profile.setPasswordChangedAt(LocalDateTime.now());
+        }
 
         try {
             profile = profileRepository.save(profile);
@@ -397,6 +409,17 @@ public class ProfileService {
         }
         if (trimmed.length() > MAX_IMAGE_URL_LENGTH) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Profile image URL is too long");
+        }
+        return trimmed;
+    }
+
+    // Blank means "not given"; anything else must look like a version label
+    private String normalizeTermsVersion(String version) {
+        if (version == null || version.isBlank()) return null;
+
+        String trimmed = version.trim();
+        if (!TERMS_VERSION_PATTERN.matcher(trimmed).matches()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid terms version");
         }
         return trimmed;
     }

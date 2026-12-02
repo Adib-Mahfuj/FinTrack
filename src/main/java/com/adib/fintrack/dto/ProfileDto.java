@@ -22,4 +22,7 @@ public class ProfileDto {
     private String profileImageUrl;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    // Sent only with the sign-up request; never filled in responses
+    private Boolean acceptedTerms;
+    private String termsVersion;
 }

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 
 /**
- * Rate-limit policy for the authentication endpoints.
+ * Rate-limit policy for the authentication endpoints and the account endpoints.
  * Blocked requests are rejected with 429 instead of being delayed, so they never tie up a thread,
  * and the check runs before the (expensive) password hashing.
  * No account is ever locked: the limits are per IP, per IP and email, and per email, so a stranger
@@ -31,6 +31,15 @@ public class AuthRateLimits {
 
     // Wrong current passwords on the change-password endpoint
     private static final Rule CHANGE_PASSWORD_BY_USER = new Rule(5, Duration.ofMinutes(15));
+
+    // Wrong passwords on the delete-account endpoint
+    private static final Rule DELETE_ACCOUNT_BY_USER = new Rule(5, Duration.ofMinutes(15));
+
+    // Every export reads all rows of the user, so it is limited per user
+    private static final Rule EXPORT_BY_USER = new Rule(5, Duration.ofHours(1));
+
+    // Public warm-up endpoint: a few database pings per minute and IP are plenty
+    private static final Rule WARMUP_BY_IP = new Rule(10, Duration.ofMinutes(1));
 
     private final RateLimiter limiter;
 
@@ -83,6 +92,33 @@ public class AuthRateLimits {
         limiter.clear(changePasswordKey(userEmail));
     }
 
+    // Delete account
+
+    public void checkDeleteAccount(String userEmail) {
+        long wait = limiter.secondsUntilAllowed(deleteAccountKey(userEmail), DELETE_ACCOUNT_BY_USER);
+        if (wait > 0) throw tooMany("password attempts", wait);
+    }
+
+    public void recordDeleteAccountFailure(String userEmail) {
+        limiter.record(deleteAccountKey(userEmail), DELETE_ACCOUNT_BY_USER);
+    }
+
+    public void clearDeleteAccount(String userEmail) {
+        limiter.clear(deleteAccountKey(userEmail));
+    }
+
+    // Data export: every request counts
+
+    public void checkExport(String userEmail) {
+        acquire("export:user:" + userEmail, EXPORT_BY_USER, "data exports");
+    }
+
+    // Warm-up: true when the call may touch the database
+
+    public boolean allowWarmup(String ip) {
+        return limiter.tryAcquire("warmup:ip:" + ip, WARMUP_BY_IP) == 0;
+    }
+
     private void acquire(String key, Rule rule, String what) {
         long wait = limiter.tryAcquire(key, rule);
         if (wait > 0) throw tooMany(what, wait);
@@ -102,6 +138,10 @@ public class AuthRateLimits {
 
     private static String changePasswordKey(String userEmail) {
         return "change-password:user:" + userEmail;
+    }
+
+    private static String deleteAccountKey(String userEmail) {
+        return "delete-account:user:" + userEmail;
     }
 
     private static TooManyRequestsException tooMany(String what, long seconds) {
