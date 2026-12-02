@@ -1,10 +1,9 @@
 package com.adib.fintrack;
 
+import com.adib.fintrack.support.PostgresTestBase;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
-class FintrackApplicationTests {
+class FintrackApplicationTests extends PostgresTestBase {
 
 	@Test
 	void contextLoads() {
