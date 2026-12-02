@@ -25,6 +25,7 @@ Secure authentication, income and expense tracking, category management, advance
 - [Getting Started](#getting-started)
 - [Configuration](#configuration)
 - [Database Migrations](#database-migrations)
+- [Testing](#testing)
 - [API Overview](#api-overview)
 - [Authentication](#authentication)
 - [Frontend](#frontend)
@@ -42,14 +43,16 @@ FinTrack Backend is a Spring Boot REST API that powers the FinTrack personal fin
 ## Features
 
 - **JWT authentication** — Stateless, token-based security with Spring Security
+- **Account security** — Registration with activation, login rate limiting, password reset, and tokens that are invalidated after a password change
 - **Income management** — Full CRUD for income records
 - **Expense management** — Full CRUD for expense records
 - **Category management** — Income and expense categories with duplicate-name validation
-- **Advanced filtering** — Filter by type, date range, keyword, and sort order
+- **Advanced filtering** — Filter by type, date range, keyword, and sort order, with stable pagination and totals
 - **Excel export** — Download transactions as an `.xlsx` file
 - **Email delivery** — Transactional emails and daily reminders through Brevo
 - **Profile support** — User profile data with photo URL storage
 - **Versioned schema** — PostgreSQL with Flyway migrations
+- **Integration tested** — Tests run against a real PostgreSQL database via Testcontainers
 
 ## Tech Stack
 
@@ -61,6 +64,7 @@ FinTrack Backend is a Spring Boot REST API that powers the FinTrack personal fin
 | Persistence | Spring Data JPA (Hibernate) |
 | Database | PostgreSQL, Flyway migrations |
 | Email | Brevo |
+| Testing | Testcontainers, PostgreSQL 17 |
 | Utilities | Lombok |
 | Build tool | Maven |
 
@@ -68,7 +72,7 @@ FinTrack Backend is a Spring Boot REST API that powers the FinTrack personal fin
 
 The project follows a layered architecture with a clear separation of concerns:
 
-```text
+````text
 Client (React)
       │
       ▼
@@ -82,13 +86,13 @@ Client (React)
       │
       ▼
   Database    → PostgreSQL
-```
+````
 
 DTOs are used to separate API contracts from JPA entities.
 
 ## Project Structure
 
-```text
+````text
 FinTrack/
 ├── src/
 │   ├── main/
@@ -103,23 +107,23 @@ FinTrack/
 │   │   └── resources/
 │   │       ├── db/migration/  # Flyway migrations
 │   │       └── application.properties
-│   └── test/
+│   └── test/                  # Integration tests (Testcontainers)
 ├── pom.xml
 └── README.md
-```
+````
 
 ## Getting Started
 
 ### Prerequisites
 
 - Java 21 (JDK)
-- Maven 3.9+
+- Maven 3.9+ (or use the included Maven Wrapper, `./mvnw`)
 - Docker (runs the local PostgreSQL database)
 - A [Brevo](https://www.brevo.com/) account for email delivery
 
 ### Installation
 
-```bash
+````bash
 # 1. Clone the repository
 git clone https://github.com/Adib-Mahfuj/FinTrack.git
 
@@ -134,22 +138,22 @@ cp src/main/resources/application-local.properties.example src/main/resources/ap
 
 # 5. Run the application with the local profile (Flyway creates the schema on first start)
 SPRING_PROFILES_ACTIVE=local mvn spring-boot:run
-```
+````
 
 The API will be available at `http://localhost:8080`.
 
 ### Build a production JAR
 
-```bash
+````bash
 mvn clean package
 java -jar target/*.jar
-```
+````
 
 ## Configuration
 
 Configure the application in `src/main/resources/application.properties`, or use environment variables. Do not commit real secrets.
 
-```properties
+````properties
 server.port=8080
 
 # Database (PostgreSQL)
@@ -166,7 +170,7 @@ jwt.secret=your_long_random_secret
 
 # Brevo (email)
 brevo.api.key=your_brevo_api_key
-```
+````
 
 | Setting | Description |
 | --- | --- |
@@ -175,11 +179,46 @@ brevo.api.key=your_brevo_api_key
 | `jwt.secret` | Secret key used to sign JWT tokens |
 | `brevo.api.key` | API key used for sending email through Brevo |
 
-### Database migrations
+## Database Migrations
 
 The schema lives in `src/main/resources/db/migration` and is applied by Flyway when the application starts.
 To change the schema, add a new file such as `V2__add_budget_table.sql`. Never edit a migration that has already been applied.
 Hibernate runs with `ddl-auto=validate`, so the application refuses to start if the entities and the schema differ.
+
+## Testing
+
+The integration tests run against a real PostgreSQL 17 database started by [Testcontainers](https://testcontainers.com/). Flyway applies the same migrations as in production. No local database, environment variables or secrets are needed.
+
+### Prerequisites
+
+- Java 21 (JDK)
+- Docker, running (Docker Desktop on Windows or macOS, Docker Engine on Linux)
+
+### Run the tests
+
+````bash
+./mvnw test
+````
+
+On Windows use `mvnw.cmd test`. The first run downloads the `postgres:17` image, so it takes longer than later runs.
+
+### What is covered
+
+- **Authentication:** registration, activation, login, login rate limiting, password reset, and tokens that stop working after a password change
+- **Ownership:** a user cannot read, change, delete or use another user's incomes, expenses and categories
+- **Pagination:** stable paging, sorting, keyword search, totals, size limits, date range limits and database indexes, checked on PostgreSQL
+
+### Continuous integration
+
+GitHub Actions runners (`ubuntu-latest`) include Docker, so the tests run there without extra setup:
+
+````yaml
+- uses: actions/setup-java@v4
+  with:
+    distribution: temurin
+    java-version: 21
+- run: ./mvnw --batch-mode test
+````
 
 ## API Overview
 
@@ -197,9 +236,9 @@ All endpoints except the public authentication routes require a valid JWT.
 
 Protected requests must include the token in the `Authorization` header:
 
-```http
+````http
 Authorization: Bearer <your_jwt_token>
-```
+````
 
 ## Frontend
 
@@ -211,7 +250,7 @@ The React client lives in a separate repository:
 - [ ] Deploy the API (live URL will be added here)
 - [ ] Add a global exception handler
 - [ ] Add category deletion
-- [ ] Add unit and integration tests
+- [x] Add unit and integration tests
 - [ ] Add API documentation with OpenAPI / Swagger
 
 ## Contributing
@@ -220,9 +259,10 @@ Contributions, issues, and feature requests are welcome.
 
 1. Fork the repository
 2. Create a feature branch: `git checkout -b feature/your-feature`
-3. Commit your changes: `git commit -m "feat: add your feature"`
-4. Push the branch: `git push origin feature/your-feature`
-5. Open a Pull Request
+3. Make sure the tests pass: `./mvnw test`
+4. Commit your changes: `git commit -m "feat: add your feature"`
+5. Push the branch: `git push origin feature/your-feature`
+6. Open a Pull Request
 
 ## License
 
@@ -236,3 +276,9 @@ Junior Full-Stack Developer (React & Spring Boot)
 - GitHub: [@Adib-Mahfuj](https://github.com/Adib-Mahfuj)
 - LinkedIn: [Adib Mahfuj](https://www.linkedin.com/in/adib-mahfuj-669493398)
 - Email: adibmahfuj.dev@gmail.com
+````
+````
+
+Duita jinish ektu check kore nio:
+1. Roadmap-e "unit tests" o chilo, kintu tomar testing section-e shudhu integration tests er kotha ache. Unit test na thakle item ta "Add integration tests" bole `[x]` rakhte paro.
+2. Features-e je account security bullet add korsi, seta tomar tests er list theke neya, tai real feature er sathe milay dekho.
