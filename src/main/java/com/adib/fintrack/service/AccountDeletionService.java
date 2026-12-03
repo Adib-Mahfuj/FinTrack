@@ -6,6 +6,7 @@ import com.adib.fintrack.repository.CategoryRepository;
 import com.adib.fintrack.repository.ExpenseRepository;
 import com.adib.fintrack.repository.IncomeRepository;
 import com.adib.fintrack.repository.ProfileRepository;
+import com.adib.fintrack.repository.UserSettingsRepository;
 import com.adib.fintrack.security.AuthRateLimits;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,6 +35,7 @@ public class AccountDeletionService {
     private final IncomeRepository incomeRepository;
     private final ExpenseRepository expenseRepository;
     private final CategoryRepository categoryRepository;
+    private final UserSettingsRepository userSettingsRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthRateLimits rateLimits;
     private final EmailService emailService;
@@ -47,6 +49,7 @@ public class AccountDeletionService {
                                   IncomeRepository incomeRepository,
                                   ExpenseRepository expenseRepository,
                                   CategoryRepository categoryRepository,
+                                  UserSettingsRepository userSettingsRepository,
                                   PasswordEncoder passwordEncoder,
                                   AuthRateLimits rateLimits,
                                   EmailService emailService,
@@ -56,6 +59,7 @@ public class AccountDeletionService {
         this.incomeRepository = incomeRepository;
         this.expenseRepository = expenseRepository;
         this.categoryRepository = categoryRepository;
+        this.userSettingsRepository = userSettingsRepository;
         this.passwordEncoder = passwordEncoder;
         this.rateLimits = rateLimits;
         this.emailService = emailService;
@@ -98,6 +102,7 @@ public class AccountDeletionService {
 
     // Foreign keys have no ON DELETE CASCADE, so the rows that point at the profile go first
     private void removeAllData(Long profileId) {
+        userSettingsRepository.deleteAllByProfileId(profileId);
         incomeRepository.deleteAllByProfileId(profileId);
         expenseRepository.deleteAllByProfileId(profileId);
         categoryRepository.deleteAllByProfileId(profileId);

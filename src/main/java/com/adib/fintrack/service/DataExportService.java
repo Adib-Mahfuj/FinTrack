@@ -3,9 +3,11 @@ package com.adib.fintrack.service;
 import com.adib.fintrack.dto.CategoryExportRow;
 import com.adib.fintrack.dto.TransactionExportRow;
 import com.adib.fintrack.entity.ProfileEntity;
+import com.adib.fintrack.entity.UserSettingsEntity;
 import com.adib.fintrack.repository.CategoryRepository;
 import com.adib.fintrack.repository.ExpenseRepository;
 import com.adib.fintrack.repository.IncomeRepository;
+import com.adib.fintrack.repository.UserSettingsRepository;
 import com.adib.fintrack.security.AuthRateLimits;
 import com.adib.fintrack.util.CsvWriter;
 import org.springframework.data.domain.PageRequest;
@@ -49,17 +51,20 @@ public class DataExportService {
     private final CategoryRepository categoryRepository;
     private final IncomeRepository incomeRepository;
     private final ExpenseRepository expenseRepository;
+    private final UserSettingsRepository userSettingsRepository;
     private final AuthRateLimits rateLimits;
     private final TransactionTemplate snapshotTransaction;
 
     public DataExportService(CategoryRepository categoryRepository,
                              IncomeRepository incomeRepository,
                              ExpenseRepository expenseRepository,
+                             UserSettingsRepository userSettingsRepository,
                              AuthRateLimits rateLimits,
                              PlatformTransactionManager transactionManager) {
         this.categoryRepository = categoryRepository;
         this.incomeRepository = incomeRepository;
         this.expenseRepository = expenseRepository;
+        this.userSettingsRepository = userSettingsRepository;
         this.rateLimits = rateLimits;
 
         // One consistent snapshot for the whole export, even if the user adds data meanwhile
@@ -112,6 +117,11 @@ public class DataExportService {
         out.write(",\"profile\":");
         out.write(MAPPER.writeValueAsString(profileMap(profile)));
 
+        // null until the user saves settings for the first time
+        out.write(",\"settings\":");
+        UserSettingsEntity settings = userSettingsRepository.findById(profileId).orElse(null);
+        out.write(settings == null ? "null" : MAPPER.writeValueAsString(settingsMap(settings)));
+
         out.write(",\"categories\":[");
         writeJsonArray(out,
                 afterId -> categoryRepository.findExportRows(profileId, afterId, PageRequest.ofSize(BATCH_SIZE)),
@@ -154,6 +164,15 @@ public class DataExportService {
         map.put("updatedAt", text(profile.getUpdatedAt()));
         map.put("termsAcceptedAt", text(profile.getTermsAcceptedAt()));
         map.put("termsVersion", profile.getTermsVersion());
+        return map;
+    }
+
+    private static Map<String, Object> settingsMap(UserSettingsEntity settings) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("currencyCode", settings.getCurrencyCode());
+        map.put("currencyDisplay", settings.getCurrencyDisplay());
+        map.put("numberFormat", settings.getNumberFormat());
+        map.put("weekStart", settings.getWeekStart());
         return map;
     }
 
