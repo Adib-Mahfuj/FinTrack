@@ -6,6 +6,7 @@ import com.adib.fintrack.repository.CategoryRepository;
 import com.adib.fintrack.repository.ExpenseRepository;
 import com.adib.fintrack.repository.IncomeRepository;
 import com.adib.fintrack.repository.ProfileRepository;
+import com.adib.fintrack.repository.RecurringRuleRepository;
 import com.adib.fintrack.repository.UserSettingsRepository;
 import com.adib.fintrack.security.AuthRateLimits;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +37,7 @@ public class AccountDeletionService {
     private final ExpenseRepository expenseRepository;
     private final CategoryRepository categoryRepository;
     private final UserSettingsRepository userSettingsRepository;
+    private final RecurringRuleRepository recurringRuleRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthRateLimits rateLimits;
     private final EmailService emailService;
@@ -50,6 +52,7 @@ public class AccountDeletionService {
                                   ExpenseRepository expenseRepository,
                                   CategoryRepository categoryRepository,
                                   UserSettingsRepository userSettingsRepository,
+                                  RecurringRuleRepository recurringRuleRepository,
                                   PasswordEncoder passwordEncoder,
                                   AuthRateLimits rateLimits,
                                   EmailService emailService,
@@ -60,6 +63,7 @@ public class AccountDeletionService {
         this.expenseRepository = expenseRepository;
         this.categoryRepository = categoryRepository;
         this.userSettingsRepository = userSettingsRepository;
+        this.recurringRuleRepository = recurringRuleRepository;
         this.passwordEncoder = passwordEncoder;
         this.rateLimits = rateLimits;
         this.emailService = emailService;
@@ -101,8 +105,11 @@ public class AccountDeletionService {
     }
 
     // Foreign keys have no ON DELETE CASCADE, so the rows that point at the profile go first
+    // (budgets are the exception: they are removed with their category)
     private void removeAllData(Long profileId) {
         userSettingsRepository.deleteAllByProfileId(profileId);
+        // Recurring rules point at categories without a cascade, so they go before the categories
+        recurringRuleRepository.deleteAllByProfileId(profileId);
         incomeRepository.deleteAllByProfileId(profileId);
         expenseRepository.deleteAllByProfileId(profileId);
         categoryRepository.deleteAllByProfileId(profileId);

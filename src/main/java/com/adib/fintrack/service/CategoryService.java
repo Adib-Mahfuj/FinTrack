@@ -7,6 +7,7 @@ import com.adib.fintrack.exception.ApiException;
 import com.adib.fintrack.repository.CategoryRepository;
 import com.adib.fintrack.repository.ExpenseRepository;
 import com.adib.fintrack.repository.IncomeRepository;
+import com.adib.fintrack.repository.RecurringRuleRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -28,6 +29,7 @@ public class CategoryService {
     private final CategoryRepository categoryRepository;
     private final IncomeRepository incomeRepository;
     private final ExpenseRepository expenseRepository;
+    private final RecurringRuleRepository recurringRuleRepository;
     private final ProfileService profileService;
 
     // Creates a category for the current user
@@ -93,6 +95,14 @@ public class CategoryService {
                         "Type cannot be changed because this category already has "
                                 + usage + (usage == 1 ? " transaction" : " transactions"));
             }
+
+            // A rule would keep creating transactions of the old type
+            long rules = recurringRuleRepository.countByCategoryId(categoryId);
+            if (rules > 0) {
+                throw new ApiException(HttpStatus.CONFLICT,
+                        "Type cannot be changed because this category is used by "
+                                + rules + (rules == 1 ? " recurring rule" : " recurring rules"));
+            }
         }
 
         existing.setName(name);
@@ -107,7 +117,7 @@ public class CategoryService {
         return toDto(existing);
     }
 
-    // Deletes an owned category that has no transactions
+    // Deletes an owned category that has no transactions and no recurring rules
     @Transactional
     public void deleteCategory(Long categoryId) {
         ProfileEntity profile = profileService.getCurrentProfile();
@@ -122,11 +132,19 @@ public class CategoryService {
                             + " and cannot be deleted");
         }
 
+        long rules = recurringRuleRepository.countByCategoryId(categoryId);
+        if (rules > 0) {
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "This category is used by " + rules
+                            + (rules == 1 ? " recurring rule" : " recurring rules")
+                            + " and cannot be deleted. Delete the rule first");
+        }
+
         try {
             categoryRepository.delete(category);
             categoryRepository.flush();
         } catch (DataIntegrityViolationException e) {
-            // A transaction was added between the usage check and the delete
+            // A transaction or rule was added between the usage check and the delete
             throw new ApiException(HttpStatus.CONFLICT, "This category is in use and cannot be deleted");
         }
     }
