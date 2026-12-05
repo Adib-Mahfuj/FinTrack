@@ -8,9 +8,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 /**
- * Creates the starter categories of a new account. Every row is inserted with "ON CONFLICT DO NOTHING",
- * so calling this twice, or after the user already created a category with the same name, never fails
- * and never produces duplicates.
+ * Creates starter categories, either for a new account (all of them) or for one type on request.
+ * Names are compared case-insensitively, like everywhere else in the app, and every insert also uses
+ * "ON CONFLICT DO NOTHING", so calling this twice, or in parallel, never fails and never produces duplicates.
  */
 @Service
 @RequiredArgsConstructor
@@ -43,11 +43,25 @@ public class DefaultCategoryService {
 
     private final CategoryRepository categoryRepository;
 
-    // Returns how many categories were really added; joins the caller's transaction when there is one
+    // All starter categories; used when an account is activated
     @Transactional
     public int createFor(Long profileId) {
+        return createFor(profileId, null);
+    }
+
+    // Starter categories of one type ("income" or "expense"), or of both when type is null.
+    // Returns how many were really added; joins the caller's transaction when there is one.
+    @Transactional
+    public int createFor(Long profileId, String type) {
         int created = 0;
         for (Starter starter : STARTERS) {
+            if (type != null && !type.equals(starter.type())) continue;
+
+            // The database constraint is case-sensitive, so a user's own "food" is checked here first
+            if (categoryRepository.existsByProfileIdAndTypeIgnoreCaseAndNameIgnoreCase(
+                    profileId, starter.type(), starter.name())) {
+                continue;
+            }
             created += categoryRepository.insertIfAbsent(
                     profileId, starter.name(), starter.type(), ICON_BASE + starter.emojiCode() + ".png");
         }

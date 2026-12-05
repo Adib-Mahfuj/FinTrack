@@ -22,6 +22,12 @@ public class CategoryController {
         return ResponseEntity.status(HttpStatus.CREATED).body(savedCategory);
     }
 
+    // Adds the missing starter categories (all types, or only ?type=income / ?type=expense)
+    @PostMapping("/starter")
+    public ResponseEntity<List<CategoryDto>> addStarterCategories(@RequestParam(required = false) String type) {
+        return ResponseEntity.ok(categoryService.addStarterCategories(type));
+    }
+
     @GetMapping
     public ResponseEntity<List<CategoryDto>> getCategories(){
         List<CategoryDto> categories = categoryService.getCategoriesForCurrentUser();

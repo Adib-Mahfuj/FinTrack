@@ -21,18 +21,35 @@ public class OnboardingService {
 
     public OnboardingDto getStatus() {
         ProfileEntity profile = profileService.getCurrentProfile();
-        return toDto(profile.getOnboardingDismissedAt() != null, statusRepository.findProgress(profile.getId()));
+        return toDto(
+                profile.getWelcomeCompletedAt() != null,
+                profile.getOnboardingDismissedAt() != null,
+                statusRepository.findProgress(profile.getId()));
+    }
+
+    // Idempotent: finishing (or skipping) the welcome setup twice changes nothing and still answers 200
+    public OnboardingDto completeWelcome() {
+        ProfileEntity profile = profileService.getCurrentProfile();
+        profileRepository.markWelcomeCompleted(profile.getId(), LocalDateTime.now());
+        return toDto(
+                true,
+                profile.getOnboardingDismissedAt() != null,
+                statusRepository.findProgress(profile.getId()));
     }
 
     // Idempotent: hiding an already hidden checklist changes nothing and still answers 200
     public OnboardingDto dismiss() {
         ProfileEntity profile = profileService.getCurrentProfile();
         profileRepository.markOnboardingDismissed(profile.getId(), LocalDateTime.now());
-        return toDto(true, statusRepository.findProgress(profile.getId()));
+        return toDto(
+                profile.getWelcomeCompletedAt() != null,
+                true,
+                statusRepository.findProgress(profile.getId()));
     }
 
-    private static OnboardingDto toDto(boolean dismissed, Progress progress) {
+    private static OnboardingDto toDto(boolean welcomeCompleted, boolean dismissed, Progress progress) {
         return new OnboardingDto(
+                welcomeCompleted,
                 dismissed,
                 progress.hasTransaction(),
                 progress.hasBudget(),

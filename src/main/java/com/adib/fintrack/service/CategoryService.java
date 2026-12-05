@@ -31,6 +31,7 @@ public class CategoryService {
     private final ExpenseRepository expenseRepository;
     private final RecurringRuleRepository recurringRuleRepository;
     private final ProfileService profileService;
+    private final DefaultCategoryService defaultCategoryService;
 
     // Creates a category for the current user
     public CategoryDto save(CategoryDto categoryDto) {
@@ -56,6 +57,16 @@ public class CategoryService {
             throw new ApiException(HttpStatus.CONFLICT, DUPLICATE_MESSAGE);
         }
         return toDto(newCategory);
+    }
+
+    // Adds the starter categories the user does not have yet, for one type or for both when type is empty.
+    // Safe to call repeatedly. Answers with all categories of the user.
+    public List<CategoryDto> addStarterCategories(String type) {
+        ProfileEntity profile = profileService.getCurrentProfile();
+        String normalizedType = (type == null || type.isBlank()) ? null : normalizeType(type);
+
+        defaultCategoryService.createFor(profile.getId(), normalizedType);
+        return categoryRepository.findByProfileId(profile.getId()).stream().map(this::toDto).toList();
     }
 
     // Lists all categories of the current user

@@ -46,6 +46,8 @@ public class ProfileEntity {
     private String termsVersion;
     // When the user hid the getting-started checklist; null while it is still shown
     private LocalDateTime onboardingDismissedAt;
+    // When the user finished or skipped the welcome setup (currency, first transaction); null until then
+    private LocalDateTime welcomeCompletedAt;
 
     @PrePersist
     public void prePersist() {

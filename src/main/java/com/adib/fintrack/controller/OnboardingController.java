@@ -22,6 +22,12 @@ public class OnboardingController {
         return ResponseEntity.ok(onboardingService.getStatus());
     }
 
+    // Called when the user finishes or skips the welcome setup
+    @PostMapping("/welcome-complete")
+    public ResponseEntity<OnboardingDto> completeWelcome() {
+        return ResponseEntity.ok(onboardingService.completeWelcome());
+    }
+
     // Hides the checklist for good
     @PostMapping("/dismiss")
     public ResponseEntity<OnboardingDto> dismiss() {

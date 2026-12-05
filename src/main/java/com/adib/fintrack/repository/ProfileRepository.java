@@ -66,6 +66,17 @@ public interface ProfileRepository extends JpaRepository<ProfileEntity, Long> {
             """)
     int markOnboardingDismissed(@Param("profileId") Long profileId, @Param("now") LocalDateTime now);
 
+    // Marks the welcome setup as finished; the first call wins and later calls change nothing
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update ProfileEntity p
+            set p.welcomeCompletedAt = :now
+            where p.id = :profileId
+              and p.welcomeCompletedAt is null
+            """)
+    int markWelcomeCompleted(@Param("profileId") Long profileId, @Param("now") LocalDateTime now);
+
     // Only activated accounts: scheduled emails must never reach unverified addresses
     @Query("select p from ProfileEntity p where p.isActive = true")
     List<ProfileEntity> findAllActive();
