@@ -29,6 +29,20 @@ public interface CategoryRepository extends JpaRepository<CategoryEntity, Long> 
     // Same check for updates, excluding the category being edited
     boolean existsByProfileIdAndTypeIgnoreCaseAndNameIgnoreCaseAndIdNot(Long profileId, String type, String name, Long id);
 
+    // Starter categories: inserts one row unless the user already has a category with this type and name.
+    // Returns 1 when a row was added and 0 when it already existed, so repeated calls never create duplicates.
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            INSERT INTO tbl_categories (name, type, icon, profile_id, created_at, updated_at)
+            VALUES (:name, :type, :icon, :profileId, LOCALTIMESTAMP, LOCALTIMESTAMP)
+            ON CONFLICT DO NOTHING
+            """, nativeQuery = true)
+    int insertIfAbsent(@Param("profileId") Long profileId,
+                       @Param("name") String name,
+                       @Param("type") String type,
+                       @Param("icon") String icon);
+
     // Account deletion: removes every category of a profile (incomes and expenses must be gone first)
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)

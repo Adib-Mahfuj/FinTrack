@@ -44,6 +44,8 @@ public class ProfileEntity {
     // When the user agreed to the Terms and Privacy Policy at sign-up, and to which version (null for older accounts)
     private LocalDateTime termsAcceptedAt;
     private String termsVersion;
+    // When the user hid the getting-started checklist; null while it is still shown
+    private LocalDateTime onboardingDismissedAt;
 
     @PrePersist
     public void prePersist() {

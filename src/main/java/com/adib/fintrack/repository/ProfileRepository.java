@@ -41,6 +41,31 @@ public interface ProfileRepository extends JpaRepository<ProfileEntity, Long> {
                              @Param("password") String password,
                              @Param("now") LocalDateTime now);
 
+    // Activates an account that is still inactive. Returns 1 only for the single request that really changed it,
+    // so a repeated click on the link (or two parallel clicks) can never run the first-activation work twice.
+    // A bulk update skips @UpdateTimestamp, hence updatedAt is set here.
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update ProfileEntity p
+            set p.isActive = true,
+                p.updatedAt = :now
+            where p.id = :profileId
+              and (p.isActive = false or p.isActive is null)
+            """)
+    int activateIfInactive(@Param("profileId") Long profileId, @Param("now") LocalDateTime now);
+
+    // Hides the getting-started checklist; the first call wins and later calls change nothing
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update ProfileEntity p
+            set p.onboardingDismissedAt = :now
+            where p.id = :profileId
+              and p.onboardingDismissedAt is null
+            """)
+    int markOnboardingDismissed(@Param("profileId") Long profileId, @Param("now") LocalDateTime now);
+
     // Only activated accounts: scheduled emails must never reach unverified addresses
     @Query("select p from ProfileEntity p where p.isActive = true")
     List<ProfileEntity> findAllActive();

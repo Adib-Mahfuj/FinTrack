@@ -23,6 +23,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -67,6 +68,7 @@ public class ProfileService {
     private final JwtUtil jwtUtil;
     private final CooldownGuard cooldownGuard;
     private final AuthRateLimits rateLimits;
+    private final DefaultCategoryService defaultCategoryService;
 
     @Value("${app.activation.url}")
     private String activationURL;
@@ -172,14 +174,18 @@ public class ProfileService {
                 .build();
     }
 
+    // Activates the account and creates its starter categories in one transaction: either both happen or neither.
+    // Only the request that really switches the account from inactive to active adds the categories, so opening
+    // the link again later never brings back categories the user has deleted.
+    @Transactional
     public boolean activateProfile(String activationToken) {
-        return profileRepository.findByActivationToken(activationToken)
-                .map(profile -> {
-                    profile.setIsActive(true);
-                    profileRepository.save(profile);
-                    return true;
-                })
-                .orElse(false);
+        ProfileEntity profile = profileRepository.findByActivationToken(activationToken).orElse(null);
+        if (profile == null) return false;
+
+        if (profileRepository.activateIfInactive(profile.getId(), LocalDateTime.now()) == 1) {
+            defaultCategoryService.createFor(profile.getId());
+        }
+        return true;
     }
 
     public boolean isAccountActive(String email) {
